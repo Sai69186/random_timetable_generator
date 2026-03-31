@@ -1,0 +1,396 @@
+# Implementation Plan: Multi-Page Timetable System
+
+## Overview
+
+This plan extends the existing multi-page timetable system to support multiple AI scheduling
+algorithms as selectable strategies. The existing CSP scheduler is preserved as the baseline.
+Each algorithm is implemented as an independent module conforming to a shared interface,
+and the frontend exposes algorithm selection to the user.
+
+## Tasks
+
+- [ ] 1. Set up database models and initialization
+  - Create Mongoose models for User, Config, and Timetable
+  - Set up database initialization with MongoDB connection
+  - Add database connection configuration via environment variables
+  - _Requirements: 9.1, 9.2, 9.3_
+
+- [ ] 2. Implement backend authentication service
+  - [ ] 2.1 Install and configure JWT and bcrypt dependencies
+    - Add jsonwebtoken, bcryptjs to package.json
+    - Configure JWT secret and token expiration in server
+    - _Requirements: 1.7, 2.1_
+  - [ ] 2.2 Create authentication API endpoints
+    - Implement POST /api/auth/signup with email validation and password hashing
+    - Implement POST /api/auth/login with JWT token generation
+    - Implement POST /api/auth/logout with token invalidation
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.8, 12.1, 12.5_
+  - [ ]* 2.3 Write unit tests for authentication endpoints
+    - Test signup with valid and duplicate emails
+    - Test login with valid and invalid credentials
+    - Test JWT token generation and validation
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6_
+
+- [ ] 3. Implement session management and protected routes
+  - [ ] 3.1 Create JWT authentication middleware for protected routes
+    - Implement auth middleware that validates Bearer tokens
+    - Add session expiration validation (24 hours)
+    - Return 401 Unauthorized for invalid or expired tokens
+    - _Requirements: 2.1, 2.2, 2.3, 2.4, 12.5_
+  - [ ]* 3.2 Write unit tests for session management
+    - Test protected route access with valid token
+    - Test protected route access with expired token
+    - Test protected route access without token
+    - _Requirements: 2.1, 2.2, 2.3, 2.4_
+
+- [ ] 4. Implement configuration data API endpoints
+  - [ ] 4.1 Create class configuration endpoint
+    - Implement POST /api/config/class endpoint
+    - Validate number of sections (1-20)
+    - Store class configuration in database with user association
+    - _Requirements: 4.1, 4.2, 4.3, 4.4, 12.2, 12.6_
+  - [ ] 4.2 Create teacher management endpoints
+    - Implement POST /api/config/teachers for adding teachers
+    - Implement PUT /api/config/teachers/:id for updating teachers
+    - Implement DELETE /api/config/teachers/:id for removing teachers
+    - Store teacher data and course assignments in database
+    - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 12.2, 12.6_
+  - [ ] 4.3 Create schedule configuration endpoint
+    - Implement POST /api/config/schedule endpoint
+    - Validate start time is before end time
+    - Validate period duration (30-120 minutes)
+    - Calculate and return number of periods per day
+    - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 12.2, 12.6_
+  - [ ] 4.4 Create configuration retrieval endpoint
+    - Implement GET /api/config to return class config, teachers, and schedule config
+    - _Requirements: 9.2, 12.4_
+  - [ ]* 4.5 Write unit tests for configuration endpoints
+    - Test class configuration validation and storage
+    - Test teacher CRUD operations
+    - Test schedule configuration validation
+    - _Requirements: 4.1, 4.2, 4.3, 5.1, 5.2, 5.3, 6.1, 6.2, 6.3, 6.4_
+
+- [ ] 5. Checkpoint - Ensure backend tests pass
+  - Ensure all tests pass, ask the user if questions arise.
+
+- [ ] 6. Define shared scheduler interface and refactor existing algorithms
+  - [ ] 6.1 Define BaseScheduler in `backend/algorithms/baseScheduler.js`
+    - Define constructor signature: `constructor(config, options = {})`
+    - Define required method: `generate()` returning an array of schedule entries
+    - Define optional method: `getMetadata()` returning algorithm name, label, and description
+    - Export the base class for all algorithm modules to extend
+    - _Requirements: 7.1, 7.7_
+  - [ ] 6.2 Refactor CSPScheduler to extend BaseScheduler
+    - Update `backend/algorithms/cspScheduler.js` to extend BaseScheduler
+    - Implement `getMetadata()` returning `{ name: 'csp', label: 'Constraint Satisfaction (CSP)' }`
+    - Preserve existing backtracking, forward checking, and constraint propagation logic
+    - _Requirements: 7.2, 7.3, 7.4, 7.7_
+  - [ ]* 6.3 Write property tests for CSP no-conflict guarantee
+    - **Property 1: No teacher is assigned to two sections at the same day and time slot**
+    - **Property 2: No section has two courses scheduled at the same day and time slot**
+    - **Validates: Requirements 7.2, 7.3**
+
+- [ ] 7. Implement Genetic Algorithm scheduler
+  - [ ] 7.1 Implement full GeneticScheduler in `backend/algorithms/geneticScheduler.js`
+    - Replace the current CSP-delegate stub with a real GA implementation
+    - Represent each timetable as a chromosome (array of slot assignments)
+    - Implement `initializePopulation(size)` seeding with CSP output for initial feasibility
+    - Implement `evaluateFitness(chromosome)` penalizing hard constraint violations and rewarding even distribution
+    - Implement `selection(population)` using tournament selection
+    - Implement `crossover(parent1, parent2)` using single-point crossover on the chromosome array
+    - Implement `mutate(chromosome, rate)` randomly swapping slot assignments
+    - Implement main `generate()` loop: initialize → evaluate → select → crossover → mutate → repeat
+    - Accept options: `{ populationSize: 30, generations: 100, mutationRate: 0.05, eliteSize: 5 }`
+    - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.7_
+  - [ ]* 7.2 Write property test for GA fitness monotonicity
+    - **Property 3: Best fitness score across generations must be non-decreasing (elitism preserves best solution)**
+    - **Validates: Requirements 7.4**
+  - [ ]* 7.3 Write unit tests for GA operators
+    - Test that crossover produces offspring with genes from both parents
+    - Test that mutation changes at least one gene
+    - Test that fitness function returns 0 for a conflict-free schedule
+    - _Requirements: 7.2, 7.3_
+
+- [ ] 8. Implement Simulated Annealing scheduler
+  - [ ] 8.1 Create `backend/algorithms/simulatedAnnealingScheduler.js` extending BaseScheduler
+    - Generate an initial solution using CSPScheduler as the starting state
+    - Implement `neighbor(solution)` that swaps two random slot assignments
+    - Implement `energy(solution)` as the count of hard constraint violations (lower = better)
+    - Implement SA main loop: generate neighbor, compute delta energy, accept if better or with probability `exp(-delta / temperature)`
+    - Implement cooling schedule: `temperature = initialTemp * coolingRate^iteration`
+    - Accept options: `{ initialTemp: 1000, coolingRate: 0.995, minTemp: 1, maxIterations: 10000 }`
+    - Implement `getMetadata()` returning `{ name: 'sa', label: 'Simulated Annealing' }`
+    - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.7_
+  - [ ]* 8.2 Write property test for SA energy convergence
+    - **Property 4: Final solution energy must be less than or equal to initial solution energy**
+    - **Validates: Requirements 7.4**
+  - [ ]* 8.3 Write unit tests for SA components
+    - Test that neighbor generation produces a valid schedule structure
+    - Test that energy function correctly counts conflicts
+    - Test that acceptance probability is 1.0 when delta < 0
+    - _Requirements: 7.2, 7.3_
+
+- [ ] 9. Implement Tabu Search scheduler
+  - [ ] 9.1 Create `backend/algorithms/tabuSearchScheduler.js` extending BaseScheduler
+    - Generate an initial solution using CSPScheduler
+    - Implement `generateMoves(solution)` enumerating all possible slot swaps as candidate moves
+    - Implement a tabu list (fixed-size queue) storing recently applied moves as `(slot1, slot2)` pairs
+    - Implement `isTabu(move, tabuList)` checking if a move is in the tabu list
+    - Implement main loop: find best non-tabu neighbor (with aspiration criterion override), apply move, update tabu list, track global best
+    - Accept options: `{ tabuTenure: 10, maxIterations: 500 }`
+    - Implement `getMetadata()` returning `{ name: 'tabu', label: 'Tabu Search' }`
+    - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.7_
+  - [ ]* 9.2 Write property test for Tabu Search non-cycling guarantee
+    - **Property 5: The same solution must not appear in consecutive iterations when the tabu list is active**
+    - **Validates: Requirements 7.4**
+  - [ ]* 9.3 Write unit tests for Tabu Search components
+    - Test that tabu list correctly blocks recently visited moves
+    - Test that aspiration criterion overrides tabu status when a global best is found
+    - _Requirements: 7.2, 7.3_
+
+- [ ] 10. Implement Neural Network-assisted scheduler
+  - [ ] 10.1 Create `backend/algorithms/neuralNetworkScheduler.js` extending BaseScheduler
+    - Implement a lightweight feedforward neural network using plain JS arrays and matrix math (no external ML library)
+    - Define input features: teacher load vector, section slot occupancy vector, day distribution vector
+    - Define output: a preference score for each (teacher, slot, day) assignment candidate
+    - Implement `train(historicalSchedules)` adjusting weights via backpropagation; fall back to random weights if no history exists
+    - Implement `scoreAssignment(teacher, slot, day, currentState)` using the network to rank candidates
+    - Implement `generate()` using a greedy assignment loop guided by neural network scores, falling back to CSP for unresolvable conflicts
+    - Implement `getMetadata()` returning `{ name: 'nn', label: 'Neural Network' }`
+    - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.7_
+  - [ ]* 10.2 Write unit tests for Neural Network components
+    - Test that `scoreAssignment` returns a value in [0, 1]
+    - Test that `train` updates weights (weights after training differ from initial weights)
+    - Test that `generate` produces a conflict-free schedule on a simple config
+    - _Requirements: 7.2, 7.3_
+
+- [ ] 11. Implement Reinforcement Learning scheduler
+  - [ ] 11.1 Create `backend/algorithms/reinforcementLearningScheduler.js` extending BaseScheduler
+    - Model timetable construction as a sequential decision process: state = partially filled timetable, action = assign next (teacher, slot, day) tuple
+    - Implement a Q-table (plain JS object keyed by state hash) for tabular Q-learning
+    - Implement `getStateHash(partialSchedule)` producing a compact string key for the current state
+    - Implement `getReward(action, newState)` returning +10 for conflict-free assignment, -10 for conflict, +50 for fully complete schedule
+    - Implement `chooseAction(state, epsilon)` using epsilon-greedy policy
+    - Implement `updateQ(state, action, reward, nextState, alpha, gamma)` applying the Bellman equation
+    - Implement `generate()` running multiple training episodes then greedily constructing the best schedule found
+    - Accept options: `{ episodes: 200, alpha: 0.1, gamma: 0.9, epsilon: 0.2 }`
+    - Implement `getMetadata()` returning `{ name: 'rl', label: 'Reinforcement Learning' }`
+    - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.7_
+  - [ ]* 11.2 Write property test for RL Q-value convergence
+    - **Property 6: Q-values for conflict-free actions must be non-decreasing across training episodes**
+    - **Validates: Requirements 7.4**
+  - [ ]* 11.3 Write unit tests for RL components
+    - Test that `getReward` returns negative reward for conflicting assignments
+    - Test that `updateQ` correctly applies the Bellman equation
+    - Test that epsilon-greedy policy explores when epsilon=1 and exploits when epsilon=0
+    - _Requirements: 7.2, 7.3_
+
+- [ ] 12. Implement Hybrid algorithm scheduler
+  - [ ] 12.1 Create `backend/algorithms/hybridScheduler.js` extending BaseScheduler
+    - Accept a `stages` option array specifying which algorithms to chain, e.g. `[{ algorithm: 'csp' }, { algorithm: 'sa', options: {} }]`
+    - Implement `generate()` by running each stage in sequence, passing the output of stage N as the seed to stage N+1
+    - Support named presets: `'csp+sa'` (CSP → SA refinement), `'csp+ga'` (CSP seeds GA population), `'csp+tabu'` (CSP → Tabu refinement)
+    - Implement `getMetadata()` returning `{ name: 'hybrid', label: 'Hybrid (CSP + SA)' }` reflecting the active preset
+    - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.7_
+  - [ ]* 12.2 Write property test for Hybrid pipeline output validity
+    - **Property 7: Hybrid output must have no more conflicts than the CSP-only baseline on the same input**
+    - **Validates: Requirements 7.2, 7.3, 7.4**
+
+- [ ] 13. Checkpoint - Ensure all algorithm modules pass their tests
+  - Ensure all tests pass, ask the user if questions arise.
+
+- [ ] 14. Create algorithm registry and update timetable generation endpoint
+  - [ ] 14.1 Create `backend/algorithms/index.js` as the algorithm registry
+    - Import all scheduler classes (CSP, GA, SA, Tabu, NN, RL, Hybrid)
+    - Export an `ALGORITHMS` map keyed by algorithm name string
+    - Export a `getScheduler(algorithmKey, config, options)` factory function
+    - Export an `ALGORITHM_METADATA` array with name, label, description, and default options for each algorithm
+    - _Requirements: 7.1, 7.7, 12.3_
+  - [ ] 14.2 Update `backend/routes/timetable.js` to use the algorithm registry
+    - Replace the hardcoded CSP/GA if-else block with a call to `getScheduler(algorithm, config, options)`
+    - Accept `algorithm` and `options` from the request body
+    - Validate that `algorithm` is a key in the registry; return 400 if unknown
+    - Pass user-supplied options to the scheduler constructor
+    - _Requirements: 7.1, 7.6, 7.7, 12.3, 12.6_
+  - [ ] 14.3 Add GET /api/timetable/algorithms endpoint
+    - Return the `ALGORITHM_METADATA` array so the frontend can dynamically populate the algorithm selector
+    - _Requirements: 12.4_
+  - [ ]* 14.4 Write unit tests for the algorithm registry
+    - Test that `getScheduler` returns the correct class for each algorithm key
+    - Test that an unknown algorithm key causes the endpoint to return 400
+    - _Requirements: 7.7, 12.6_
+
+- [ ] 15. Integrate scheduler with database and finalize generation endpoint
+  - [ ] 15.1 Wire timetable generation to database
+    - Retrieve user configuration from database before calling scheduler
+    - Store generated timetable with timestamp and algorithm name used
+    - Archive previous timetable before saving new one
+    - _Requirements: 7.1, 7.5, 9.1, 9.4, 12.3_
+  - [ ] 15.2 Add constraint validation and error handling
+    - Return descriptive error if no solution found within timeout
+    - Include algorithm name in error message for debugging
+    - _Requirements: 7.6, 10.4_
+  - [ ] 15.3 Create timetable retrieval endpoints
+    - Implement GET /api/timetable for current timetable (includes algorithm used field)
+    - Implement GET /api/timetable/history for past 90 days
+    - _Requirements: 9.5, 12.4_
+  - [ ]* 15.4 Write unit tests for timetable generation endpoint
+    - Test successful generation with each algorithm key
+    - Test constraint conflict handling and timeout
+    - Test timetable persistence with algorithm metadata
+    - _Requirements: 7.1, 7.2, 7.3, 7.5, 7.6_
+
+- [ ] 16. Checkpoint - Ensure backend generation pipeline works end-to-end
+  - Ensure all tests pass, ask the user if questions arise.
+
+- [ ] 17. Implement frontend authentication pages
+  - [ ] 17.1 Create Login page component
+    - Build login form with email and password fields
+    - Add form validation for email format and required fields
+    - Implement login API call with error handling
+    - Store JWT token in localStorage on successful login
+    - Redirect to wizard on successful authentication
+    - _Requirements: 1.4, 1.5, 1.6, 10.1, 10.2_
+  - [ ] 17.2 Create Signup page component
+    - Build signup form with username, email, and password fields
+    - Add form validation for email format and password strength
+    - Display error message for duplicate email
+    - Redirect to login page on successful signup
+    - _Requirements: 1.1, 1.2, 1.3, 10.1, 10.2_
+  - [ ] 17.3 Create authentication context and protected routes
+    - Implement AuthContext with login, logout, and token management
+    - Create ProtectedRoute component that checks for valid token
+    - Redirect to login page if token is missing or expired
+    - _Requirements: 2.2, 2.3, 2.4_
+
+- [ ] 18. Implement multi-step wizard interface
+  - [ ] 18.1 Create wizard navigation component
+    - Build stepper showing 3 steps with visual indicators
+    - Implement step state management (current, completed, locked)
+    - Add Next/Previous navigation buttons
+    - Preserve data when navigating between steps
+    - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6_
+  - [ ] 18.2 Create Step 1: Class Configuration component
+    - Build form for academic year, section names, and number of sections
+    - Add validation for number of sections (1-20)
+    - Display inline validation errors
+    - Call POST /api/config/class on form submission
+    - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 10.1, 10.2_
+  - [ ] 18.3 Create Step 2: Teacher Management component
+    - Build interface to add teachers with name and subject
+    - Build interface to assign teachers to courses and sections
+    - Add edit and delete functionality for teachers
+    - Validate at least one teacher assigned before enabling Step 3
+    - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 10.1, 10.2_
+  - [ ] 18.4 Create Step 3: Schedule Configuration component
+    - Build form for working days selection (Mon-Sun checkboxes)
+    - Build form for start time, end time, and period duration
+    - Add validation for time range and period duration (30-120 min)
+    - Calculate and display number of periods per day
+    - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 10.1, 10.2_
+
+- [ ] 19. Checkpoint - Ensure wizard navigation works
+  - Ensure all tests pass, ask the user if questions arise.
+
+- [ ] 20. Implement algorithm selection UI
+  - [ ] 20.1 Create AlgorithmSelector component
+    - Fetch available algorithms from GET /api/timetable/algorithms on mount
+    - Render a radio group or dropdown showing each algorithm's label and description
+    - Show expandable options panel for algorithms that accept parameters (e.g. GA population size, SA temperature)
+    - Expose `selectedAlgorithm` and `algorithmOptions` as controlled state to the parent
+    - _Requirements: 7.1, 7.7_
+  - [ ] 20.2 Integrate AlgorithmSelector into Step 3 (Schedule Configuration)
+    - Add AlgorithmSelector below the schedule form fields
+    - Pass selected algorithm and options to the "Generate Timetable" action
+    - Display a brief description of the selected algorithm's approach
+    - _Requirements: 7.1, 7.7_
+  - [ ]* 20.3 Write unit tests for AlgorithmSelector
+    - Test that all algorithms returned by the API are rendered
+    - Test that selecting an algorithm updates the controlled state
+    - Test that parameter inputs appear only for algorithms that support them
+    - _Requirements: 7.7_
+
+- [ ] 21. Implement timetable generation and display
+  - [ ] 21.1 Add timetable generation trigger
+    - Add "Generate Timetable" button in Step 3
+    - Show loading indicator during generation
+    - Call POST /api/timetable/generate with `{ algorithm, options }` from AlgorithmSelector
+    - Handle success and error responses with descriptive messages
+    - _Requirements: 7.1, 10.3, 10.4_
+  - [ ] 21.2 Create timetable display component
+    - Build grid layout with days as columns and time slots as rows
+    - Display teacher name, course name, and section in each cell
+    - Show which algorithm was used to generate the timetable
+    - Implement responsive layout with horizontal scrolling on smaller screens
+    - _Requirements: 8.1, 8.2, 11.1, 11.2, 11.3, 11.4_
+  - [ ] 21.3 Add timetable filtering and export
+    - Implement filter dropdown for section, teacher, and day views
+    - Add export button for PDF format
+    - Add export button for CSV format
+    - Implement regenerate timetable functionality (preserves algorithm selection)
+    - _Requirements: 8.3, 8.4, 8.5_
+  - [ ]* 21.4 Write integration tests for timetable flow
+    - Test end-to-end wizard flow from login to timetable generation for each algorithm
+    - Test timetable display with different filter options
+    - _Requirements: 7.1, 8.1, 8.2, 8.3, 8.4_
+
+- [ ] 22. Implement error handling and logging
+  - [ ] 22.1 Add frontend error boundary component
+    - Create ErrorBoundary component to catch React errors
+    - Display user-friendly error messages
+    - Add retry functionality for failed API calls
+    - _Requirements: 10.3, 10.4_
+  - [ ] 22.2 Add backend error logging
+    - Configure logging to write errors to file
+    - Log all exceptions with stack traces
+    - Log algorithm selection and generation failures with algorithm name
+    - _Requirements: 10.5_
+  - [ ] 22.3 Add API error response standardization
+    - Ensure all endpoints return consistent error format
+    - Include error code, message, and details in responses
+    - Return appropriate HTTP status codes (400, 401, 500)
+    - _Requirements: 12.5, 12.6_
+
+- [ ] 23. Set up routing and navigation
+  - [ ] 23.1 Configure React Router
+    - Set up BrowserRouter with routes for login, signup, wizard, and timetable
+    - Implement protected routes for wizard and timetable pages
+    - Add logout functionality with token cleanup
+    - _Requirements: 1.8, 2.3, 2.4_
+  - [ ] 23.2 Add navigation header component
+    - Create header with app title and logout button
+    - Show user email in header when authenticated
+    - Hide header on login/signup pages
+    - _Requirements: 1.8_
+
+- [ ] 24. Final integration and testing
+  - [ ] 24.1 Test complete user flow for each algorithm
+    - Test signup → login → wizard (all 3 steps) → select algorithm → generate timetable → view results
+    - Verify each of the 7 algorithms (CSP, GA, SA, Tabu, NN, RL, Hybrid) produces a valid schedule
+    - Test session persistence across page refreshes
+    - _Requirements: 1.1, 1.4, 2.1, 3.1, 4.1, 5.1, 6.1, 7.1, 8.1, 9.2_
+  - [ ] 24.2 Test error scenarios
+    - Test invalid login credentials and duplicate email signup
+    - Test expired session handling
+    - Test timetable generation with conflicting constraints for each algorithm
+    - Test unknown algorithm key rejection (expect 400)
+    - _Requirements: 1.3, 1.6, 2.3, 7.6, 10.3, 10.4_
+  - [ ] 24.3 Verify responsive design
+    - Test on screen widths: 768px, 1024px, 1366px, 1920px
+    - Verify wizard layout and algorithm selector adapt correctly
+    - Verify timetable grid scrolls horizontally on smaller screens
+    - _Requirements: 11.1, 11.2, 11.3, 11.4_
+
+- [ ] 25. Final checkpoint - Complete system verification
+  - Ensure all tests pass, ask the user if questions arise.
+
+## Notes
+
+- Tasks marked with `*` are optional and can be skipped for faster MVP
+- Each task references specific requirements for traceability
+- All algorithm modules extend BaseScheduler and conform to the same `generate()` interface
+- The algorithm registry (`backend/algorithms/index.js`) is the single source of truth for available algorithms
+- Backend uses Node.js/Express; frontend uses JavaScript/React
+- The existing CSPScheduler is preserved and used as the seed/baseline for SA, Tabu, NN, and Hybrid
+- GeneticScheduler is upgraded from its current CSP-delegate stub to a real GA implementation
+- JWT tokens expire after 24 hours; historical timetables are kept for 90 days
